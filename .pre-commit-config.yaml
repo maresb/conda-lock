@@ -31,4 +31,4 @@ repos:
     language: python
     pass_filenames: false
     additional_dependencies:
-      - ensureconda
+      - "ensureconda @ git+https://github.com/conda-incubator/ensureconda@1146e5c697b687e660847882e2affa5aa2d2270d"

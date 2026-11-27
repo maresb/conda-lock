@@ -17,6 +17,11 @@ defaults:
     # Ensure activation for micromamba
     shell: bash -leo pipefail {0}
 
+env:
+  # conda-incubator/ensureconda main on 2026-11-28: v1.7.0-232-g1146e5c,
+  # the merge of ensureconda#171.
+  ENSURECONDA_COMMIT: 1146e5c697b687e660847882e2affa5aa2d2270d
+
 concurrency:
   # Concurrency group that uses the workflow name and PR number if available
   # or commit SHA as a fallback. If a new build is triggered under that
@@ -45,6 +50,14 @@ jobs:
         cache-environment: true
         create-args: >-
           --category=main --category=dev
+
+    - name: Replace ensureconda with the commit under test
+      run: |
+        # ty reads ensureconda's annotations from this environment.
+        spec="ensureconda @ git+https://github.com/conda-incubator/ensureconda@${ENSURECONDA_COMMIT}"
+        pip install --no-deps --force-reinstall "$spec"
+        pip freeze | grep -F "$spec"
+        pip check
 
     - name: Run ty
       run: |

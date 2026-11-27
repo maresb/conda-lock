@@ -11,6 +11,11 @@ on:
 # Disable default permissions and grant minimal required permissions
 permissions: {}
 
+env:
+  # conda-incubator/ensureconda main on 2026-11-28: v1.7.0-232-g1146e5c,
+  # the merge of ensureconda#171.
+  ENSURECONDA_COMMIT: 1146e5c697b687e660847882e2affa5aa2d2270d
+
 concurrency:
   # Concurrency group that uses the workflow name and PR number if available
   # or commit SHA as a fallback. If a new build is triggered under that
@@ -59,6 +64,11 @@ jobs:
         run: |
           pip install pipx
           pipx install -e .
+          # Replace ensureconda with the commit under test.
+          spec="ensureconda @ git+https://github.com/conda-incubator/ensureconda@${ENSURECONDA_COMMIT}"
+          pipx runpip conda-lock install --no-deps --force-reinstall "$spec"
+          pipx runpip conda-lock check
+          pipx runpip conda-lock freeze | grep -F "$spec"
       - name: run-test
         run: |
           conda-lock --log-level=DEBUG --micromamba -f tests/gdal/environment.yml -p $CONDA_PLATFORM
@@ -153,6 +163,11 @@ jobs:
         run: |
           pip install pipx
           pipx install -e .
+          # Replace ensureconda with the commit under test.
+          spec="ensureconda @ git+https://github.com/conda-incubator/ensureconda@${ENSURECONDA_COMMIT}"
+          pipx runpip conda-lock install --no-deps --force-reinstall "$spec"
+          pipx runpip conda-lock check
+          pipx runpip conda-lock freeze | grep -F "$spec"
       - name: Download lockfiles
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -244,6 +259,10 @@ jobs:
           mapfile -t conda_spec_args <<< "$conda_specs"
           conda install --yes "${conda_spec_args[@]}"
           pip install --no-deps --no-build-isolation -e .
+          # Replace ensureconda with the commit under test.
+          spec="ensureconda @ git+https://github.com/conda-incubator/ensureconda@${ENSURECONDA_COMMIT}"
+          pip install --no-deps --force-reinstall "$spec"
+          pip freeze | grep -F "$spec"
           pip check
       - name: run-test
         shell: bash -leo pipefail {0}
