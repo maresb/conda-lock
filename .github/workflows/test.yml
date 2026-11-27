@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - "ci/ensureconda-main*"
 
 concurrency:
   # Concurrency group that uses the workflow name and PR number if available
@@ -153,6 +154,8 @@ jobs:
             --group="${{ matrix.pytest-split-group-index }}"
 
       - uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        # Fork experiment branches have no Codecov project to report to.
+        if: github.repository == 'conda/conda-lock'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 

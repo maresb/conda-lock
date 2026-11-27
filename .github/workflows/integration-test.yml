@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - "ci/ensureconda-main*"
 
 # Disable default permissions and grant minimal required permissions
 permissions: {}
