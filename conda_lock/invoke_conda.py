@@ -53,34 +53,46 @@ def _ensureconda(
     return None if found is None else found.path
 
 
-def _determine_conda_executable(
-    conda_executable: PathLike | None, mamba: bool, micromamba: bool
-) -> Iterator[PathLike | None]:
-    if conda_executable:
-        if pathlib.Path(conda_executable).exists():
-            yield conda_executable
-        yield shutil.which(conda_executable)
-
-    yield _ensureconda(mamba=mamba, micromamba=micromamba, conda=True, conda_exe=True)
+def _find_executable(conda_executable: PathLike) -> PathLike:
+    """Find the executable the user asked for: a path, or a command on PATH."""
+    if os.path.dirname(conda_executable) and pathlib.Path(conda_executable).is_file():
+        return conda_executable
+    # Besides commands on PATH, this finds C:\conda\condabin\conda as conda.bat.
+    found = shutil.which(os.fspath(conda_executable))
+    if found is None:
+        raise RuntimeError(
+            f"Could not find the conda executable {os.fspath(conda_executable)!r}"
+        )
+    return found
 
 
 def determine_conda_executable(
     conda_executable: PathLike | None, mamba: bool, micromamba: bool
 ) -> PathLike:
-    for candidate in _determine_conda_executable(conda_executable, mamba, micromamba):
-        if candidate is not None:
-            executable = describe_executable(candidate)
-            if (
-                executable.flavor == "micromamba"
-                and executable.version is not None
-                and executable.version < Version("0.17")
-            ):
-                mamba_root_prefix()
-            logger.debug(
-                "Found %s %s at %s", executable.flavor, executable.version, candidate
-            )
-            return candidate
-    raise RuntimeError("Could not find conda (or compatible) executable")
+    """Find the executable to run.
+
+    If conda_executable is given, use it or fail. Otherwise search for mamba
+    and micromamba as requested, then for conda, installing micromamba or
+    conda-standalone if nothing else is found.
+    """
+    candidate: PathLike | None
+    if conda_executable:
+        candidate = _find_executable(conda_executable)
+    else:
+        candidate = _ensureconda(
+            mamba=mamba, micromamba=micromamba, conda=True, conda_exe=True
+        )
+        if candidate is None:
+            raise RuntimeError("Could not find conda (or compatible) executable")
+    executable = describe_executable(candidate)
+    if (
+        executable.flavor == "micromamba"
+        and executable.version is not None
+        and executable.version < Version("0.17")
+    ):
+        mamba_root_prefix()
+    logger.debug("Found %s %s at %s", executable.flavor, executable.version, candidate)
+    return candidate
 
 
 @cache
