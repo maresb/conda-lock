@@ -393,3 +393,103 @@ def test_invoke_conda_logs_stdout_at_the_requested_level(
             stdout_level=logging.DEBUG,
         )
         assert levels() == {"to stdout": logging.DEBUG, "to stderr": logging.ERROR}
+
+
+@pytest.mark.parametrize(
+    ("name", "version_output", "problem"),
+    [
+        ("conda", "conda 4.6.14", "conda 4.6.14 at {path} is too old"),
+        ("conda", "conda 4.7.5", None),
+        ("conda_standalone", "conda 4.6.14", "conda_standalone 4.6.14 at {path}"),
+        ("micromamba", "0.7.14", "conda-lock needs micromamba 0.8 or newer"),
+        ("mm", "0.7.14", "micromamba 0.7.14 at {path} is too old"),
+        ("micromamba", "0.8.0", None),
+        ("micromamba", "not a version", None),
+        ("conda", "conda 0.0.0.dev0+placeholder", None),
+        ("mamba", "mamba 0.18.2\nconda 4.12.0", None),
+        ("mamba", "mamba 1.5.3\nconda 23.10.0", None),
+        (
+            "mamba",
+            "mamba 1.5.3\nconda 23.11.0",
+            "mamba 1.5.3 at {path} cannot run the conda 23.11.0 it is installed with",
+        ),
+        ("mamba", "mamba 1.5.4\nconda 23.11.0", None),
+        ("mamba", "2.0.0", None),
+    ],
+)
+@pytest.mark.parametrize("requested", [True, False])
+def test_determine_conda_executable_rejects_versions_known_to_fail(
+    fake_executable: Callable[[str, str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    version_output: str,
+    problem: str | None,
+    requested: bool,
+) -> None:
+    executable = fake_executable(name, version_output)
+    monkeypatch.setattr(
+        invoke_conda,
+        "ensure",
+        lambda targets, **kwargs: CondaExecutable(executable, "conda", None),
+    )
+
+    def determine() -> invoke_conda.PathLike:
+        return determine_conda_executable(
+            executable if requested else None, mamba=True, micromamba=False
+        )
+
+    if problem is None:
+        assert determine() == executable
+    else:
+        with pytest.raises(RuntimeError) as e:
+            determine()
+        assert problem.format(path=executable) in str(e.value)
+        assert "Upgrade it, or select another executable" in str(e.value)
+
+
+@pytest.mark.parametrize("name", ["conda", "mamba", "micromamba", "wrapper"])
+@pytest.mark.parametrize("requested", [True, False])
+def test_determine_conda_executable_rejects_one_that_cannot_report_its_version(
+    fake_executable: Callable[[str, str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    requested: bool,
+) -> None:
+    # micromamba 0.3.8 answers --version like this.
+    executable = fake_executable(name, "The following argument was not expected")
+    exit_line = "exit /b 109" if sys.platform == "win32" else "exit 109"
+    executable.write_text(executable.read_text() + exit_line + "\n")
+    monkeypatch.setattr(
+        invoke_conda,
+        "ensure",
+        lambda targets, **kwargs: CondaExecutable(executable, "conda", None),
+    )
+
+    with pytest.raises(RuntimeError) as e:
+        determine_conda_executable(
+            executable if requested else None, mamba=True, micromamba=False
+        )
+
+    # No flavor is named: for "wrapper" it would only be a guess.
+    assert str(e.value).startswith(f"{executable} does not report its version")
+    assert "`--version` exited with status 109" in str(e.value)
+    assert "Upgrade it, or select another executable" in str(e.value)
+
+
+def test_version_report_gives_up_on_an_executable_that_does_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform == "win32":
+        executable = tmp_path / "conda.bat"
+        executable.write_text("@echo off\nping -n 30 127.0.0.1 > nul\n")
+    else:
+        executable = tmp_path / "conda"
+        executable.write_text("#!/bin/sh\nexec sleep 30\n")
+        executable.chmod(0o755)
+    monkeypatch.setattr(invoke_conda, "_VERSION_TIMEOUT_SECONDS", 0.5)
+    with pytest.raises(RuntimeError) as e:
+        invoke_conda._require_version_report(
+            CondaExecutable(executable, "conda", None), "Upgrade it."
+        )
+    assert "`--version` did not finish within 0.5 seconds" in str(e.value)
+    assert str(e.value).endswith("Upgrade it.")
