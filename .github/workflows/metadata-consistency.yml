@@ -4,11 +4,20 @@ permissions: {}
 
 on:
   pull_request:
-  push:
+    # TEMPORARY: stacked pull requests on the fork are tested through pushes
+    # to ci-ensure-api branches instead, to choose which layers run.
     branches: [main]
+  push:
+    branches: [main, "ci-ensure-api/**"]
+
+env:
+  # TEMPORARY: ensureconda 1.8.0 is not released yet, so test against its main.
+  ENSURECONDA_REF: main
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  # TEMPORARY: github.ref instead of github.sha, so that a new push to a
+  # ci-ensure-api branch cancels the run of the previous one.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -61,6 +70,9 @@ jobs:
       - name: Install conda-lock and the matrix solver
         run: |
           pip install -e . --no-deps
+          # TEMPORARY: replace ensureconda with a wheel built from git.
+          .github/scripts/ensureconda-from-git.sh --install
+          pip check
           micromamba create -y --override-channels -c conda-forge \
             -p "$RUNNER_TEMP/metadata-solver" "$SOLVER_PACKAGE"
           micromamba create -y --override-channels -c conda-forge \
