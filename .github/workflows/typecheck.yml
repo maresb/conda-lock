@@ -18,9 +18,9 @@ defaults:
     shell: bash -leo pipefail {0}
 
 env:
-  # conda-incubator/ensureconda main on 2026-11-28: v1.7.0-232-g1146e5c,
-  # the merge of ensureconda#171.
-  ENSURECONDA_COMMIT: 1146e5c697b687e660847882e2affa5aa2d2270d
+  # Head of conda-incubator/ensureconda#181 on 2026-11-28: v1.7.0-234-g4dab24d,
+  # two commits on top of main at 1146e5c.
+  ENSURECONDA_COMMIT: 4dab24dad478e990a1b7e5b0784f822e8dc92680
 
 concurrency:
   # Concurrency group that uses the workflow name and PR number if available
