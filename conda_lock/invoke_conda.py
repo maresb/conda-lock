@@ -178,9 +178,8 @@ def _require_version_report(executable: CondaExecutable, advice: str) -> None:
         return
     # micromamba 0.3.8, for one, has no --version.
     raise RuntimeError(
-        f"{executable.flavor} at {executable.path} does not report its version "
-        f"(`--version` {reason}), so it is broken or too old for conda-lock. "
-        f"{advice}"
+        f"{executable.path} does not report its version (`--version` {reason}), "
+        f"so it is broken or too old for conda-lock. {advice}"
     )
 
 

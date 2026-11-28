@@ -470,7 +470,7 @@ def test_determine_conda_executable_rejects_one_that_cannot_report_its_version(
             executable if requested else None, mamba=True, micromamba=False
         )
 
-    flavor = "conda" if name == "wrapper" else name
-    assert f"{flavor} at {executable} does not report its version" in str(e.value)
+    # No flavor is named: for "wrapper" it would only be a guess.
+    assert str(e.value).startswith(f"{executable} does not report its version")
     assert "`--version` exited with status 109" in str(e.value)
     assert "Upgrade it, or select another executable" in str(e.value)
