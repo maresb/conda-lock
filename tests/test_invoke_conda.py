@@ -176,7 +176,29 @@ def test_describe_executable_runs_the_program_once(
     assert is_micromamba(executable)
     assert not is_mamba(executable)
     assert describe_executable(str(executable)).version == Version("2.10.0")
+    # Another spelling of the same file.
+    monkeypatch.chdir(executable.parent)
+    relative = os.path.join(os.curdir, executable.name)
+    assert describe_executable(relative).version == Version("2.10.0")
     assert calls == [str(executable)]
+
+
+def test_describe_executable_follows_the_working_directory(
+    fake_executable: Callable[[str, str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conda = fake_executable("solver", "conda 24.11.3")
+    micromamba = fake_executable("solver", "2.10.0")
+    relative = os.path.join(os.curdir, conda.name)
+
+    monkeypatch.chdir(conda.parent)
+    assert describe_executable(relative) == CondaExecutable(
+        conda, "conda", Version("24.11.3")
+    )
+    # The same spelling now names another file.
+    monkeypatch.chdir(micromamba.parent)
+    assert describe_executable(relative) == CondaExecutable(
+        micromamba, "micromamba", Version("2.10.0")
+    )
 
 
 def test_describe_executable_requires_a_program(tmp_path: Path) -> None:
