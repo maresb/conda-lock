@@ -10,11 +10,11 @@ import threading
 import time
 
 from collections.abc import Iterator, Sequence
+from functools import cache
 from logging import getLogger
 from typing import IO, TypeAlias
 
-from ensureconda import ensure
-from ensureconda.api import determine_micromamba_version
+from ensureconda import CondaExecutable, ensure, identify
 from packaging.version import Version
 
 from conda_lock.models.channel import Channel
@@ -47,7 +47,8 @@ def _ensureconda(
         ]
         if wanted
     ]
-    # Search and install in the order of ensureconda's old API.
+    # Search and install in the order of ensureconda's old API. The version is
+    # probed once, by describe_executable().
     found = ensure(targets, install="per-target", probe_version=False)
     return None if found is None else found.path
 
@@ -68,12 +69,44 @@ def determine_conda_executable(
 ) -> PathLike:
     for candidate in _determine_conda_executable(conda_executable, mamba, micromamba):
         if candidate is not None:
-            if is_micromamba(candidate):
-                if determine_micromamba_version(str(candidate)) < Version("0.17"):
-                    mamba_root_prefix()
-            logger.debug(f"Found conda executable: {candidate}")
+            executable = describe_executable(candidate)
+            if (
+                executable.flavor == "micromamba"
+                and executable.version is not None
+                and executable.version < Version("0.17")
+            ):
+                mamba_root_prefix()
+            logger.debug(
+                "Found %s %s at %s", executable.flavor, executable.version, candidate
+            )
             return candidate
     raise RuntimeError("Could not find conda (or compatible) executable")
+
+
+@cache
+def _identify(conda: str) -> CondaExecutable:
+    # A bare name is a command on PATH, as it is for subprocess. ensureconda
+    # would look for it in the working directory.
+    path = conda if os.path.dirname(conda) else shutil.which(conda) or conda
+    try:
+        return identify(path)
+    except ValueError:
+        # Neither the file name nor the output of --version says what this is.
+        logger.warning("Could not recognize %s; treating it as conda", conda)
+        return CondaExecutable(pathlib.Path(path).absolute(), "conda", None)
+
+
+def describe_executable(conda: PathLike) -> CondaExecutable:
+    """Report the flavor and version of a conda, mamba or micromamba executable.
+
+    The flavor comes from the file name if that is conda, mamba or micromamba,
+    and from the output of ``--version`` otherwise. mamba 2 under another name
+    is reported as micromamba, which prints the same output.
+
+    The executable is run once per process. Raise FileNotFoundError or
+    PermissionError if it cannot be run at all.
+    """
+    return _identify(str(conda))
 
 
 def _invoke_conda(
@@ -394,6 +427,8 @@ def reset_conda_pkgs_dir() -> None:
 
 
 def is_micromamba(conda: PathLike) -> bool:
-    return str(conda).endswith("micromamba") or str(conda).lower().endswith(
-        "micromamba.exe"
-    )
+    return describe_executable(conda).flavor == "micromamba"
+
+
+def is_mamba(conda: PathLike) -> bool:
+    return describe_executable(conda).flavor == "mamba"
