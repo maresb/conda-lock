@@ -14,7 +14,8 @@ it can't find the executable; it doesn't fall back to another one. The
 
 conda-lock needs conda 4.7 or micromamba 0.8, or newer, and fails for an older
 one, whether you chose it or conda-lock found it. mamba 1.5.3 and older can't
-run conda 23.11 and newer, so conda-lock rejects that combination too.
+run conda 23.11 and newer, so conda-lock rejects that combination too. It also
+rejects an executable whose `--version` fails.
 
 ---
 
