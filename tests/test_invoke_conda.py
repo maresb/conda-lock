@@ -306,3 +306,35 @@ def test_determine_conda_executable_fails_if_nothing_is_found(
     monkeypatch.setattr(invoke_conda, "ensure", lambda targets, **kwargs: None)
     with pytest.raises(RuntimeError, match="Could not find conda"):
         determine_conda_executable(None, mamba=True, micromamba=True)
+
+
+def test_invoke_conda_logs_stdout_at_the_requested_level(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    program = "import sys; print('to stdout'); print('to stderr', file=sys.stderr)"
+
+    def levels() -> dict[str, int]:
+        found = {
+            record.getMessage(): record.levelno
+            for record in caplog.records
+            if record.name == "root"  # what the program printed
+        }
+        caplog.clear()
+        return found
+
+    with caplog.at_level(logging.DEBUG):
+        _invoke_conda(
+            sys.executable,
+            prefix=str(tmp_path / "env"),
+            name=None,
+            command_args=["-c", program],
+        )
+        assert levels() == {"to stdout": logging.INFO, "to stderr": logging.ERROR}
+        _invoke_conda(
+            sys.executable,
+            prefix=str(tmp_path / "env"),
+            name=None,
+            command_args=["-c", program],
+            stdout_level=logging.DEBUG,
+        )
+        assert levels() == {"to stdout": logging.DEBUG, "to stderr": logging.ERROR}

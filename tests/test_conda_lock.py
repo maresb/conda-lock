@@ -2336,13 +2336,24 @@ def conda_supports_env(conda_exe: str):
 @pytest.mark.parametrize(
     ("name", "version_output", "command", "yes"),
     [
-        ("conda", "conda 24.11.3", ["env", "create"], False),
-        ("mamba", "mamba 1.5.12\nconda 24.11.3", ["env", "create"], False),
+        ("conda", "conda 24.11.3", ["env", "create", "--quiet"], False),
+        (
+            "mamba",
+            "mamba 1.5.12\nconda 24.11.3",
+            ["env", "create", "--quiet"],
+            False,
+        ),
         # mamba 2 and micromamba ask for confirmation.
-        ("mamba", "2.8.1", ["env", "create"], True),
-        ("micromamba", "2.10.0", ["create"], True),
+        ("mamba", "2.8.1", ["env", "create", "--quiet"], True),
+        ("micromamba", "2.8.1", ["create", "--quiet"], True),
         # micromamba under another name used to be run like conda.
-        ("mm", "2.10.0", ["create"], True),
+        ("mm", "2.8.1", ["create", "--quiet"], True),
+        # Since 2.9.0, --quiet also hides the errors of mamba and micromamba.
+        ("mamba", "2.9.0", ["env", "create", "--file"], True),
+        ("micromamba", "2.9.0.rc0", ["create", "--file"], True),
+        ("micromamba", "2.10.0", ["create", "--file"], True),
+        ("mm", "2.10.0", ["create", "--file"], True),
+        ("micromamba", "not a version", ["create", "--file"], True),
     ],
 )
 def test_do_conda_install_runs_the_env_command_of_the_flavor(
@@ -2360,7 +2371,7 @@ def test_do_conda_install_runs_the_env_command_of_the_flavor(
         conda_lock_module,
         "_invoke_conda",
         lambda conda, prefix, name, command_args, **kwargs: commands.append(
-            command_args
+            (command_args, kwargs["stdout_level"])
         ),
     )
     env_file = tmp_path / "environment.yml"
@@ -2374,9 +2385,11 @@ def test_do_conda_install_runs_the_env_command_of_the_flavor(
         copy=False,
     )
 
-    [arguments] = commands
-    assert arguments[: len(command) + 1] == [*command, "--quiet"]
+    [(arguments, stdout_level)] = commands
+    assert arguments[: len(command)] == command
     assert ("--yes" in arguments) == yes
+    # Without --quiet, the transaction report stays out of the default output.
+    assert stdout_level == (logging.INFO if "--quiet" in command else logging.DEBUG)
 
 
 @pytest.mark.parametrize(
