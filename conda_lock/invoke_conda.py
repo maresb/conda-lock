@@ -15,6 +15,7 @@ from logging import getLogger
 from typing import IO, TypeAlias
 
 from ensureconda import CondaExecutable, ensure, identify
+from ensureconda.api import determine_conda_version
 from packaging.version import Version
 
 from conda_lock.models.channel import Channel
@@ -29,6 +30,14 @@ CONDA_PKGS_DIRS: str | None = None
 MAMBA_ROOT_PREFIX: str | None = None
 
 _TERMINATE_GRACE_SECONDS = 5.0
+
+# With older versions conda-lock fails, or locks the wrong packages. mamba is
+# not listed: 0.18.2, the oldest that can still be installed, works.
+MINIMUM_VERSIONS = {
+    "conda": Version("4.7"),
+    "conda_standalone": Version("4.7"),
+    "micromamba": Version("0.8"),
+}
 
 
 def _ensureconda(
@@ -85,6 +94,7 @@ def determine_conda_executable(
         if candidate is None:
             raise RuntimeError("Could not find conda (or compatible) executable")
     executable = describe_executable(candidate)
+    _require_supported_version(executable)
     if (
         executable.flavor == "micromamba"
         and executable.version is not None
@@ -93,6 +103,36 @@ def determine_conda_executable(
         mamba_root_prefix()
     logger.debug("Found %s %s at %s", executable.flavor, executable.version, candidate)
     return candidate
+
+
+def _require_supported_version(executable: CondaExecutable) -> None:
+    """Fail for a version that is known not to work with conda-lock."""
+    flavor, version = executable.flavor, executable.version
+    if version is None:
+        return
+    advice = (
+        "Upgrade it, or select another executable with --conda, --no-mamba or "
+        "--micromamba."
+    )
+    minimum = MINIMUM_VERSIONS.get(flavor)
+    if minimum is not None and version < minimum:
+        raise RuntimeError(
+            f"{flavor} {version} at {executable.path} is too old: conda-lock needs "
+            f"{flavor} {minimum} or newer. {advice}"
+        )
+    if flavor == "mamba" and version < Version("1.5.4"):
+        # mamba 1 runs the conda it is installed with. Up to 1.5.3 it does not
+        # recognize the commands of conda 23.11: it prints a notice and exits 0.
+        try:
+            conda_version = determine_conda_version(executable.path)
+        except Exception:  # noqa: BLE001
+            return
+        if conda_version >= Version("23.11"):
+            raise RuntimeError(
+                f"mamba {version} at {executable.path} cannot run the conda "
+                f"{conda_version} it is installed with: conda 23.11 and newer need "
+                f"mamba 1.5.4 or newer. {advice}"
+            )
 
 
 @cache

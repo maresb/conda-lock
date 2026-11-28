@@ -338,3 +338,54 @@ def test_invoke_conda_logs_stdout_at_the_requested_level(
             stdout_level=logging.DEBUG,
         )
         assert levels() == {"to stdout": logging.DEBUG, "to stderr": logging.ERROR}
+
+
+@pytest.mark.parametrize(
+    ("name", "version_output", "problem"),
+    [
+        ("conda", "conda 4.6.14", "conda 4.6.14 at {path} is too old"),
+        ("conda", "conda 4.7.5", None),
+        ("conda_standalone", "conda 4.6.14", "conda_standalone 4.6.14 at {path}"),
+        ("micromamba", "0.7.14", "conda-lock needs micromamba 0.8 or newer"),
+        ("mm", "0.7.14", "micromamba 0.7.14 at {path} is too old"),
+        ("micromamba", "0.8.0", None),
+        ("micromamba", "not a version", None),
+        ("mamba", "mamba 0.18.2\nconda 4.12.0", None),
+        ("mamba", "mamba 1.5.3\nconda 23.10.0", None),
+        (
+            "mamba",
+            "mamba 1.5.3\nconda 23.11.0",
+            "mamba 1.5.3 at {path} cannot run the conda 23.11.0 it is installed with",
+        ),
+        ("mamba", "mamba 1.5.4\nconda 23.11.0", None),
+        ("mamba", "2.0.0", None),
+    ],
+)
+@pytest.mark.parametrize("requested", [True, False])
+def test_determine_conda_executable_rejects_versions_known_to_fail(
+    fake_executable: Callable[[str, str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    version_output: str,
+    problem: str | None,
+    requested: bool,
+) -> None:
+    executable = fake_executable(name, version_output)
+    monkeypatch.setattr(
+        invoke_conda,
+        "ensure",
+        lambda targets, **kwargs: CondaExecutable(executable, "conda", None),
+    )
+
+    def determine() -> invoke_conda.PathLike:
+        return determine_conda_executable(
+            executable if requested else None, mamba=True, micromamba=False
+        )
+
+    if problem is None:
+        assert determine() == executable
+    else:
+        with pytest.raises(RuntimeError) as e:
+            determine()
+        assert problem.format(path=executable) in str(e.value)
+        assert "Upgrade it, or select another executable" in str(e.value)
