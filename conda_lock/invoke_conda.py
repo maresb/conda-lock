@@ -107,14 +107,15 @@ def determine_conda_executable(
 
 
 def _require_supported_version(executable: CondaExecutable) -> None:
-    """Fail for a version that is known not to work with conda-lock."""
+    """Fail for an executable that is known not to work with conda-lock."""
     flavor, version = executable.flavor, executable.version
-    if version is None:
-        return
     advice = (
         "Upgrade it, or select another executable with --conda, --no-mamba or "
         "--micromamba."
     )
+    if version is None:
+        _require_version_report(executable, advice)
+        return
     minimum = MINIMUM_VERSIONS.get(flavor)
     if minimum is not None and version < minimum:
         raise RuntimeError(
@@ -134,6 +135,34 @@ def _require_supported_version(executable: CondaExecutable) -> None:
                 f"{conda_version} it is installed with: conda 23.11 and newer need "
                 f"mamba 1.5.4 or newer. {advice}"
             )
+
+
+def _require_version_report(executable: CondaExecutable, advice: str) -> None:
+    """Fail for an executable whose ``--version`` fails.
+
+    The version is also unknown when ``--version`` prints something else, as a
+    development build of conda does. That cannot be checked, so it passes.
+    """
+    try:
+        subprocess.run(
+            [executable.path, "--version"],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError as error:
+        reason = f"exited with status {error.returncode}"
+    except OSError as error:
+        reason = f"could not be run: {error}"
+    else:
+        return
+    # micromamba 0.3.8, for one, has no --version.
+    raise RuntimeError(
+        f"{executable.flavor} at {executable.path} does not report its version "
+        f"(`--version` {reason}), so it is broken or too old for conda-lock. "
+        f"{advice}"
+    )
 
 
 @cache

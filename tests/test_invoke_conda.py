@@ -350,6 +350,7 @@ def test_invoke_conda_logs_stdout_at_the_requested_level(
         ("mm", "0.7.14", "micromamba 0.7.14 at {path} is too old"),
         ("micromamba", "0.8.0", None),
         ("micromamba", "not a version", None),
+        ("conda", "conda 0.0.0.dev0+placeholder", None),
         ("mamba", "mamba 0.18.2\nconda 4.12.0", None),
         ("mamba", "mamba 1.5.3\nconda 23.10.0", None),
         (
@@ -389,3 +390,32 @@ def test_determine_conda_executable_rejects_versions_known_to_fail(
             determine()
         assert problem.format(path=executable) in str(e.value)
         assert "Upgrade it, or select another executable" in str(e.value)
+
+
+@pytest.mark.parametrize("name", ["conda", "mamba", "micromamba", "wrapper"])
+@pytest.mark.parametrize("requested", [True, False])
+def test_determine_conda_executable_rejects_one_that_cannot_report_its_version(
+    fake_executable: Callable[[str, str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    requested: bool,
+) -> None:
+    # micromamba 0.3.8 answers --version like this.
+    executable = fake_executable(name, "The following argument was not expected")
+    exit_line = "exit /b 109" if sys.platform == "win32" else "exit 109"
+    executable.write_text(executable.read_text() + exit_line + "\n")
+    monkeypatch.setattr(
+        invoke_conda,
+        "ensure",
+        lambda targets, **kwargs: CondaExecutable(executable, "conda", None),
+    )
+
+    with pytest.raises(RuntimeError) as e:
+        determine_conda_executable(
+            executable if requested else None, mamba=True, micromamba=False
+        )
+
+    flavor = "conda" if name == "wrapper" else name
+    assert f"{flavor} at {executable} does not report its version" in str(e.value)
+    assert "`--version` exited with status 109" in str(e.value)
+    assert "Upgrade it, or select another executable" in str(e.value)
