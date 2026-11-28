@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from conda_lock import conda_solver
+from conda_lock import conda_solver, invoke_conda
 from conda_lock.invoke_conda import describe_executable
 from conda_lock.lookup import DEFAULT_MAPPING_URL
 from conda_lock.models.channel import Channel
@@ -44,6 +44,11 @@ def test_solve_conda_merges_duplicate_dependency_specs(monkeypatch) -> None:
 
         monkeypatch.setattr(conda_solver, "solve_specs_for_arch", solve_specs_for_arch)
 
+        monkeypatch.setattr(
+            conda_solver,
+            "verified_channel_records",
+            lambda conda, platform, records, **kwargs: {r["name"]: r for r in records},
+        )
         planned = conda_solver.solve_conda(
             conda="micromamba",
             specs={
@@ -108,6 +113,10 @@ def test_update_specs_for_arch_runs_the_command_of_the_flavor(
         },
     )
     monkeypatch.setattr(conda_solver.subprocess, "run", run)
+    # Skip the verification of the locked packages against the channel.
+    monkeypatch.setattr(
+        conda_solver, "verified_channel_records", lambda *args, **kwargs: None
+    )
 
     with pytest.raises(Solved):
         conda_solver.update_specs_for_arch(
@@ -150,8 +159,8 @@ def test_get_pkgs_dirs_runs_the_command_of_the_flavor(
         commands.append(cmd)
         return json.dumps({"pkgs_dirs": ["/pkgs"]}).encode()
 
-    monkeypatch.setattr(conda_solver.subprocess, "check_output", check_output)
-    assert conda_solver._get_pkgs_dirs(conda=executable, platform="linux-64") == [
+    monkeypatch.setattr(invoke_conda.subprocess, "check_output", check_output)
+    assert invoke_conda.get_pkgs_dirs(conda=executable, platform="linux-64") == [
         Path("/pkgs")
     ]
     assert commands == [[str(executable), *arguments]]
