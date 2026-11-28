@@ -8,13 +8,17 @@ from conda_lock import invoke_conda
 
 
 @pytest.fixture(autouse=True)
-def describe_executables_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
+def describe_executables_by_name(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Describe executables without running them.
 
     These tests name executables that do not exist, such as "micromamba" or
     "/solver", and replace subprocess. The version is unknown unless a test
-    sets one.
+    sets one. A test that creates its own stand-ins has them run instead.
     """
+    if "fake_executable" in request.fixturenames:
+        return
 
     def identify(conda: str) -> CondaExecutable:
         path = Path(conda)
