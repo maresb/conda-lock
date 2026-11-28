@@ -300,6 +300,39 @@ def test_determine_conda_executable_finds_the_requested_command_on_path(
     assert Path(found) == executable
 
 
+def test_determine_conda_executable_finds_the_requested_path_without_extension(
+    fake_executable: Callable[[str, str], Path], no_automatic_selection: None
+) -> None:
+    # On Windows the stand-in is a .bat file; elsewhere it has no extension.
+    executable = fake_executable("mm", "2.10.0")
+    found = determine_conda_executable(
+        str(executable.with_suffix("")), mamba=False, micromamba=False
+    )
+    assert Path(found) == executable
+
+
+@pytest.mark.parametrize("pathext", [".COM;.EXE;.BAT;.CMD", ""])
+def test_find_executable_reads_a_path_as_windows_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pathext: str
+) -> None:
+    # Python 3.11's shutil.which() does not add an extension to a path that
+    # has a directory, so this must not depend on it.
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("PATHEXT", pathext.replace(";", os.pathsep))
+    requested = os.path.join(tmp_path, "conda")
+    find = invoke_conda._find_executable
+
+    (tmp_path / "conda").touch()
+    assert find(requested) == requested  # better than nothing
+    (tmp_path / "conda.BAT").touch()
+    assert find(requested) == requested + ".BAT"
+    assert find(requested + ".BAT") == requested + ".BAT"
+    (tmp_path / "conda").unlink()
+    assert find(requested) == requested + ".BAT"
+    with pytest.raises(RuntimeError, match="Could not find the conda executable"):
+        find(os.path.join(tmp_path, "mamba"))
+
+
 def test_determine_conda_executable_returns_the_requested_path(
     fake_executable: Callable[[str, str], Path], no_automatic_selection: None
 ) -> None:

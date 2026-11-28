@@ -54,16 +54,36 @@ def _ensureconda(
 
 
 def _find_executable(conda_executable: PathLike) -> PathLike:
-    """Find the executable the user asked for: a path, or a command on PATH."""
-    if os.path.dirname(conda_executable) and pathlib.Path(conda_executable).is_file():
-        return conda_executable
-    # Besides commands on PATH, this finds C:\conda\condabin\conda as conda.bat.
-    found = shutil.which(os.fspath(conda_executable))
+    """Find the executable the user asked for: a path, or a command on PATH.
+
+    A name without a directory is a command, as it is for subprocess, even if
+    the working directory has a file of that name: that file is ``./name``.
+    """
+    name = os.fspath(conda_executable)
+    found: PathLike | None
+    if os.path.dirname(name):
+        found = next(filter(os.path.isfile, _spellings(name)), None)
+        if found == name:
+            found = conda_executable
+    else:
+        found = shutil.which(name)
     if found is None:
-        raise RuntimeError(
-            f"Could not find the conda executable {os.fspath(conda_executable)!r}"
-        )
+        raise RuntimeError(f"Could not find the conda executable {name!r}")
     return found
+
+
+def _spellings(path: str) -> list[str]:
+    """List the files that a path can name, the most likely first."""
+    if sys.platform != "win32":
+        return [path]
+    # On Windows condabin\conda is conda.bat, and a file without an extension
+    # is not a program. cmd.exe sees it that way, and so does shutil.which()
+    # for a path with a directory, but only since Python 3.12.
+    extensions = [e for e in os.environ.get("PATHEXT", "").split(os.pathsep) if e]
+    extensions = extensions or [".COM", ".EXE", ".BAT", ".CMD"]
+    if os.path.splitext(path)[1].lower() in {e.lower() for e in extensions}:
+        return [path]
+    return [*(path + extension for extension in extensions), path]
 
 
 def determine_conda_executable(
