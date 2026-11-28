@@ -474,3 +474,22 @@ def test_determine_conda_executable_rejects_one_that_cannot_report_its_version(
     assert str(e.value).startswith(f"{executable} does not report its version")
     assert "`--version` exited with status 109" in str(e.value)
     assert "Upgrade it, or select another executable" in str(e.value)
+
+
+def test_version_report_gives_up_on_an_executable_that_does_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform == "win32":
+        executable = tmp_path / "conda.bat"
+        executable.write_text("@echo off\nping -n 30 127.0.0.1 > nul\n")
+    else:
+        executable = tmp_path / "conda"
+        executable.write_text("#!/bin/sh\nexec sleep 30\n")
+        executable.chmod(0o755)
+    monkeypatch.setattr(invoke_conda, "_VERSION_TIMEOUT_SECONDS", 0.5)
+    with pytest.raises(RuntimeError) as e:
+        invoke_conda._require_version_report(
+            CondaExecutable(executable, "conda", None), "Upgrade it."
+        )
+    assert "`--version` did not finish within 0.5 seconds" in str(e.value)
+    assert str(e.value).endswith("Upgrade it.")
