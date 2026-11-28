@@ -176,7 +176,29 @@ def test_describe_executable_runs_the_program_once(
     assert is_micromamba(executable)
     assert not is_mamba(executable)
     assert describe_executable(str(executable)).version == Version("2.10.0")
+    # Another spelling of the same file.
+    monkeypatch.chdir(executable.parent)
+    relative = os.path.join(os.curdir, executable.name)
+    assert describe_executable(relative).version == Version("2.10.0")
     assert calls == [str(executable)]
+
+
+def test_describe_executable_follows_the_working_directory(
+    fake_executable: Callable[[str, str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conda = fake_executable("solver", "conda 24.11.3")
+    micromamba = fake_executable("solver", "2.10.0")
+    relative = os.path.join(os.curdir, conda.name)
+
+    monkeypatch.chdir(conda.parent)
+    assert describe_executable(relative) == CondaExecutable(
+        conda, "conda", Version("24.11.3")
+    )
+    # The same spelling now names another file.
+    monkeypatch.chdir(micromamba.parent)
+    assert describe_executable(relative) == CondaExecutable(
+        micromamba, "micromamba", Version("2.10.0")
+    )
 
 
 def test_describe_executable_requires_a_program(tmp_path: Path) -> None:
@@ -276,6 +298,39 @@ def test_determine_conda_executable_finds_the_requested_command_on_path(
         "conda-lock-test-conda", mamba=False, micromamba=False
     )
     assert Path(found) == executable
+
+
+def test_determine_conda_executable_finds_the_requested_path_without_extension(
+    fake_executable: Callable[[str, str], Path], no_automatic_selection: None
+) -> None:
+    # On Windows the stand-in is a .bat file; elsewhere it has no extension.
+    executable = fake_executable("mm", "2.10.0")
+    found = determine_conda_executable(
+        str(executable.with_suffix("")), mamba=False, micromamba=False
+    )
+    assert Path(found) == executable
+
+
+@pytest.mark.parametrize("pathext", [".COM;.EXE;.BAT;.CMD", ""])
+def test_find_executable_reads_a_path_as_windows_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pathext: str
+) -> None:
+    # Python 3.11's shutil.which() does not add an extension to a path that
+    # has a directory, so this must not depend on it.
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("PATHEXT", pathext.replace(";", os.pathsep))
+    requested = os.path.join(tmp_path, "conda")
+    find = invoke_conda._find_executable
+
+    (tmp_path / "conda").touch()
+    assert find(requested) == requested  # better than nothing
+    (tmp_path / "conda.BAT").touch()
+    assert find(requested) == requested + ".BAT"
+    assert find(requested + ".BAT") == requested + ".BAT"
+    (tmp_path / "conda").unlink()
+    assert find(requested) == requested + ".BAT"
+    with pytest.raises(RuntimeError, match="Could not find the conda executable"):
+        find(os.path.join(tmp_path, "mamba"))
 
 
 def test_determine_conda_executable_returns_the_requested_path(
@@ -415,7 +470,7 @@ def test_determine_conda_executable_rejects_one_that_cannot_report_its_version(
             executable if requested else None, mamba=True, micromamba=False
         )
 
-    flavor = "conda" if name == "wrapper" else name
-    assert f"{flavor} at {executable} does not report its version" in str(e.value)
+    # No flavor is named: for "wrapper" it would only be a guess.
+    assert str(e.value).startswith(f"{executable} does not report its version")
     assert "`--version` exited with status 109" in str(e.value)
     assert "Upgrade it, or select another executable" in str(e.value)
