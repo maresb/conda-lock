@@ -7,9 +7,14 @@ on:
   push:
     branches:
     - main
+    - "ci-ensure-api/**"
   pull_request:
     branches:
     - main
+
+env:
+  # TEMPORARY: ensureconda 1.8.0 is not released yet, so test against its main.
+  ENSURECONDA_REF: main
 
 defaults:
   run:
@@ -22,7 +27,9 @@ concurrency:
   # concurrency group while a previous build is running it will be canceled.
   # Repeated pushes to a PR will cancel all previous builds, while multiple
   # merges to main will not cancel.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  # TEMPORARY: github.ref instead of github.sha, so that a new push to a
+  # ci-ensure-api branch cancels the run of the previous one.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,6 +51,12 @@ jobs:
         cache-environment: true
         create-args: >-
           --category=main --category=dev
+
+    - name: TEMPORARY install ensureconda from git
+      # ty reads ensureconda's annotations from this environment.
+      run: |
+        .github/scripts/ensureconda-from-git.sh --install
+        pip check
 
     - name: Run ty
       run: |
