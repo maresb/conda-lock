@@ -40,6 +40,11 @@ MINIMUM_VERSIONS = {
     "micromamba": Version("0.8"),
 }
 
+# Long enough for any working executable. The slowest --version measured is
+# that of conda-standalone on a Windows CI runner with four cores: 4 seconds
+# alone, 40 seconds when eight copies start at once.
+_VERSION_TIMEOUT_SECONDS = 120.0
+
 
 def _ensureconda(
     mamba: bool = False,
@@ -170,9 +175,12 @@ def _require_version_report(executable: CondaExecutable, advice: str) -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            timeout=_VERSION_TIMEOUT_SECONDS,
         )
     except subprocess.CalledProcessError as error:
         reason = f"exited with status {error.returncode}"
+    except subprocess.TimeoutExpired:
+        reason = f"did not finish within {_VERSION_TIMEOUT_SECONDS:g} seconds"
     except OSError as error:
         reason = f"could not be run: {error}"
     else:
