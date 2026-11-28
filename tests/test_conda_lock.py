@@ -130,6 +130,10 @@ if typing.TYPE_CHECKING:
 
 TESTS_DIR = Path(__file__).parent
 
+# Some tests prepare a lockfile with mamba because it is fast. Without mamba,
+# conda-lock chooses the executable.
+MAMBA_IF_INSTALLED = shutil.which("mamba")
+
 
 @pytest.fixture(autouse=True)
 def logging_setup(caplog):
@@ -1511,7 +1515,9 @@ def test_run_lock_with_update(
     if is_micromamba(conda_exe):
         monkeypatch.setenv("CONDA_FLAGS", "-v")
     pre_environment = update_environment.parent / "environment-preupdate.yml"
-    run_lock([pre_environment], conda_exe="mamba", mapping_url=DEFAULT_MAPPING_URL)
+    run_lock(
+        [pre_environment], conda_exe=MAMBA_IF_INSTALLED, mapping_url=DEFAULT_MAPPING_URL
+    )
     # files should be ready now
     run_lock(
         [pre_environment],
@@ -1632,7 +1638,9 @@ def test_run_lock_with_locked_environment_files(
     """run_lock() with default args uses source files from lock"""
     monkeypatch.chdir(update_environment.parent)
     pre_environment = update_environment.parent / "environment-preupdate.yml"
-    run_lock([pre_environment], conda_exe="mamba", mapping_url=DEFAULT_MAPPING_URL)
+    run_lock(
+        [pre_environment], conda_exe=MAMBA_IF_INSTALLED, mapping_url=DEFAULT_MAPPING_URL
+    )
     make_lock_files = MagicMock()
     monkeypatch.setattr("conda_lock.conda_lock.make_lock_files", make_lock_files)
     run_lock(
@@ -1661,7 +1669,7 @@ def test_run_lock_relative_source_path(
     run_lock(
         [environment],
         lockfile_path=lockfile,
-        conda_exe="mamba",
+        conda_exe=MAMBA_IF_INSTALLED,
         mapping_url=DEFAULT_MAPPING_URL,
     )
     lock_content = parse_conda_lock_file(lockfile)
@@ -2365,6 +2373,38 @@ def test_do_conda_install_runs_the_env_command_of_the_flavor(
 
     [arguments] = commands
     assert arguments[: len(command) + 1] == [*command, "--quiet"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "env"),
+    [
+        (["lock", "--conda", "conda-lock-test-typo", "-p", "linux-64"], {}),
+        (["lock", "-p", "linux-64"], {"CONDA_LOCK_CONDA": "conda-lock-test-typo"}),
+        (
+            ["install", "--conda", "conda-lock-test-typo", "--name", "env", "x.lock"],
+            {},
+        ),
+    ],
+)
+def test_requested_executable_must_exist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: list[str],
+    env: dict[str, str],
+) -> None:
+    """A mistyped --conda used to select another executable silently."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "environment.yml").write_text(
+        "channels: [conda-forge]\ndependencies: [zlib]\n"
+    )
+    (tmp_path / "x.lock").write_text("# platform: linux-64\n@EXPLICIT\n")
+    result = CliRunner().invoke(main, arguments, env=env)
+    assert result.exit_code != 0
+    assert isinstance(result.exception, RuntimeError)
+    assert str(result.exception) == (
+        "Could not find the conda executable 'conda-lock-test-typo'"
+    )
+    assert not (tmp_path / "conda-lock.yml").exists()
 
 
 @pytest.mark.parametrize("kind", ["explicit", "env", "lock"])

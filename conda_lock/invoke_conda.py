@@ -53,34 +53,66 @@ def _ensureconda(
     return None if found is None else found.path
 
 
-def _determine_conda_executable(
-    conda_executable: PathLike | None, mamba: bool, micromamba: bool
-) -> Iterator[PathLike | None]:
-    if conda_executable:
-        if pathlib.Path(conda_executable).exists():
-            yield conda_executable
-        yield shutil.which(conda_executable)
+def _find_executable(conda_executable: PathLike) -> PathLike:
+    """Find the executable the user asked for: a path, or a command on PATH.
 
-    yield _ensureconda(mamba=mamba, micromamba=micromamba, conda=True, conda_exe=True)
+    A name without a directory is a command, as it is for subprocess, even if
+    the working directory has a file of that name: that file is ``./name``.
+    """
+    name = os.fspath(conda_executable)
+    found: PathLike | None
+    if os.path.dirname(name):
+        found = next(filter(os.path.isfile, _spellings(name)), None)
+        if found == name:
+            found = conda_executable
+    else:
+        found = shutil.which(name)
+    if found is None:
+        raise RuntimeError(f"Could not find the conda executable {name!r}")
+    return found
+
+
+def _spellings(path: str) -> list[str]:
+    """List the files that a path can name, the most likely first."""
+    if sys.platform != "win32":
+        return [path]
+    # On Windows condabin\conda is conda.bat, and a file without an extension
+    # is not a program. cmd.exe sees it that way, and so does shutil.which()
+    # for a path with a directory, but only since Python 3.12.
+    extensions = [e for e in os.environ.get("PATHEXT", "").split(os.pathsep) if e]
+    extensions = extensions or [".COM", ".EXE", ".BAT", ".CMD"]
+    if os.path.splitext(path)[1].lower() in {e.lower() for e in extensions}:
+        return [path]
+    return [*(path + extension for extension in extensions), path]
 
 
 def determine_conda_executable(
     conda_executable: PathLike | None, mamba: bool, micromamba: bool
 ) -> PathLike:
-    for candidate in _determine_conda_executable(conda_executable, mamba, micromamba):
-        if candidate is not None:
-            executable = describe_executable(candidate)
-            if (
-                executable.flavor == "micromamba"
-                and executable.version is not None
-                and executable.version < Version("0.17")
-            ):
-                mamba_root_prefix()
-            logger.debug(
-                "Found %s %s at %s", executable.flavor, executable.version, candidate
-            )
-            return candidate
-    raise RuntimeError("Could not find conda (or compatible) executable")
+    """Find the executable to run.
+
+    If conda_executable is given, use it or fail. Otherwise search for mamba
+    and micromamba as requested, then for conda, installing micromamba or
+    conda-standalone if nothing else is found.
+    """
+    candidate: PathLike | None
+    if conda_executable:
+        candidate = _find_executable(conda_executable)
+    else:
+        candidate = _ensureconda(
+            mamba=mamba, micromamba=micromamba, conda=True, conda_exe=True
+        )
+        if candidate is None:
+            raise RuntimeError("Could not find conda (or compatible) executable")
+    executable = describe_executable(candidate)
+    if (
+        executable.flavor == "micromamba"
+        and executable.version is not None
+        and executable.version < Version("0.17")
+    ):
+        mamba_root_prefix()
+    logger.debug("Found %s %s at %s", executable.flavor, executable.version, candidate)
+    return candidate
 
 
 def _absolute_path(conda: PathLike) -> str:
