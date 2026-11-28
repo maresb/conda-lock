@@ -83,30 +83,40 @@ def determine_conda_executable(
     raise RuntimeError("Could not find conda (or compatible) executable")
 
 
-@cache
-def _identify(conda: str) -> CondaExecutable:
+def _absolute_path(conda: PathLike) -> str:
+    """Name the file that running ``conda`` starts, whatever the spelling."""
+    name = os.fspath(conda)
     # A bare name is a command on PATH, as it is for subprocess. ensureconda
     # would look for it in the working directory.
-    path = conda if os.path.dirname(conda) else shutil.which(conda) or conda
+    path = name if os.path.dirname(name) else shutil.which(name) or name
+    # Unlike abspath(), pathlib keeps "..", which matters after a symlink.
+    return os.fspath(pathlib.Path(os.getcwd(), path))
+
+
+@cache
+def _identify(path: str) -> CondaExecutable:
     try:
         return identify(path)
     except ValueError:
         # Neither the file name nor the output of --version says what this is.
-        logger.warning("Could not recognize %s; treating it as conda", conda)
-        return CondaExecutable(pathlib.Path(path).absolute(), "conda", None)
+        logger.warning("Could not recognize %s; treating it as conda", path)
+        return CondaExecutable(pathlib.Path(path), "conda", None)
 
 
 def describe_executable(conda: PathLike) -> CondaExecutable:
     """Report the flavor and version of a conda, mamba or micromamba executable.
 
-    The flavor comes from the file name if that is conda, mamba or micromamba,
-    and from the output of ``--version`` otherwise. mamba 2 under another name
-    is reported as micromamba, which prints the same output.
+    ensureconda decides the flavor ("conda", "conda_standalone", "mamba" or
+    "micromamba") from the output of ``--version`` and from the file name.
+    mamba 2 under another name is reported as micromamba, which prints the
+    same output. A program that it cannot recognize is treated as conda, with
+    a warning.
 
-    The executable is run once per process. Raise FileNotFoundError or
-    PermissionError if it cannot be run at all.
+    Each file is run once per process. The version is None if ``--version``
+    fails or prints no version. Raise FileNotFoundError if the file does not
+    exist, and PermissionError if it is not executable.
     """
-    return _identify(str(conda))
+    return _identify(_absolute_path(conda))
 
 
 def _invoke_conda(
