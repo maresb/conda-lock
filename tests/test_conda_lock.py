@@ -2334,13 +2334,15 @@ def conda_supports_env(conda_exe: str):
 
 
 @pytest.mark.parametrize(
-    ("name", "version_output", "command"),
+    ("name", "version_output", "command", "yes"),
     [
-        ("conda", "conda 24.11.3", ["env", "create"]),
-        ("mamba", "mamba 1.5.12\nconda 24.11.3", ["env", "create"]),
-        ("micromamba", "2.10.0", ["create"]),
+        ("conda", "conda 24.11.3", ["env", "create"], False),
+        ("mamba", "mamba 1.5.12\nconda 24.11.3", ["env", "create"], False),
+        # mamba 2 and micromamba ask for confirmation.
+        ("mamba", "2.8.1", ["env", "create"], True),
+        ("micromamba", "2.10.0", ["create"], True),
         # micromamba under another name used to be run like conda.
-        ("mm", "2.10.0", ["create"]),
+        ("mm", "2.10.0", ["create"], True),
     ],
 )
 def test_do_conda_install_runs_the_env_command_of_the_flavor(
@@ -2350,6 +2352,7 @@ def test_do_conda_install_runs_the_env_command_of_the_flavor(
     name: str,
     version_output: str,
     command: list[str],
+    yes: bool,
 ) -> None:
     executable = fake_executable(name, version_output)
     commands = []
@@ -2373,6 +2376,7 @@ def test_do_conda_install_runs_the_env_command_of_the_flavor(
 
     [arguments] = commands
     assert arguments[: len(command) + 1] == [*command, "--quiet"]
+    assert ("--yes" in arguments) == yes
 
 
 @pytest.mark.parametrize(
