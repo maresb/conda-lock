@@ -22,9 +22,13 @@ def describe_executables_by_name(
 
     def identify(conda: str) -> CondaExecutable:
         path = Path(conda)
-        if path.name == "micromamba":
+        # A bare name arrives resolved on PATH, as mamba.EXE on Windows.
+        name = path.name.lower()
+        for suffix in (".exe", ".bat", ".cmd"):
+            name = name.removesuffix(suffix)
+        if name == "micromamba":
             return CondaExecutable(path, "micromamba", None)
-        if path.name == "mamba":
+        if name == "mamba":
             return CondaExecutable(path, "mamba", None)
         return CondaExecutable(path, "conda", None)
 
