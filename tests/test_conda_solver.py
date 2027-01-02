@@ -1462,3 +1462,73 @@ def test_live_create_ignores_condarc_default_packages(
         )
         assert set(renamed_planned) == {"root", "leaf"}
         assert renamed_planned["leaf"].version == "2.0"
+
+
+def test_fake_conda_environment_records_direct_spec_names() -> None:
+    with conda_solver.fake_conda_environment(
+        [], "linux-64", specs=["root >=2", "conda-forge::other <3"]
+    ) as prefix:
+        history_text = (Path(prefix) / "conda-meta" / "history").read_text(
+            encoding="utf-8"
+        )
+        assert '# update specs: ["root", "other"]' in history_text
+
+    with conda_solver.fake_conda_environment([], "linux-64") as empty_prefix:
+        assert (Path(empty_prefix) / "conda-meta" / "history").read_text(
+            encoding="utf-8"
+        ) == ""
+
+
+def test_update_preserves_untouched_direct_specs_when_constraints_change(
+    conda_exe: PathLike,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selective --update must not enforce edited constraints on non-target
+    direct dependencies."""
+    native = platform_subdir()
+    _isolate_solver_env(tmp_path, monkeypatch)
+    ch_dir = tmp_path / "channel"
+    _write_local_channel(
+        ch_dir,
+        native,
+        [
+            {"name": "root", "version": "1.0"},
+            {"name": "root", "version": "2.0"},
+            {"name": "other", "version": "1.0"},
+            {"name": "other", "version": "2.0"},
+        ],
+    )
+    channel = Channel.from_string(ch_dir.as_uri())
+    initial = conda_solver.solve_conda(
+        conda=conda_exe,
+        specs={
+            "root": VersionedDependency(name="root", version="<2"),
+            "other": VersionedDependency(name="other", version="<2"),
+        },
+        locked={},
+        update=[],
+        platform=native,
+        channels=[channel],
+        mapping_url=DEFAULT_MAPPING_URL,
+    )
+    assert initial["root"].version == "1.0"
+    assert initial["other"].version == "1.0"
+
+    cache_upd = tmp_path / "pkgs_cache_upd"
+    cache_upd.mkdir()
+    monkeypatch.setattr(invoke_conda, "CONDA_PKGS_DIRS", str(cache_upd))
+    updated = conda_solver.solve_conda(
+        conda=conda_exe,
+        specs={
+            "root": VersionedDependency(name="root", version=">1"),
+            "other": VersionedDependency(name="other", version=">1"),
+        },
+        locked=initial,
+        update=["root"],
+        platform=native,
+        channels=[channel],
+        mapping_url=DEFAULT_MAPPING_URL,
+    )
+    assert updated["root"].version == "2.0"
+    assert updated["other"].version == "1.0"
